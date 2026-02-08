@@ -25,7 +25,7 @@ export default function RootLayout({
         <Web3Provider>
           {children}
         </Web3Provider>
-        <Toaster />
+        <Toaster richColors />
       </body>
     </html>
   )

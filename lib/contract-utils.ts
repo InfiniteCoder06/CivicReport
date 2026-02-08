@@ -1,5 +1,6 @@
 import { ethers } from 'ethers'
-import { CIVIC_ISSUES_ABI, CONTRACT_ADDRESSES } from './contract'
+import { CONTRACT_ADDRESSES } from './contract'
+import abi from './abi.json'
 
 export async function submitIssueToContract(
     provider: ethers.BrowserProvider,
@@ -12,12 +13,6 @@ export async function submitIssueToContract(
     try {
         let contractAddress: string
         switch (chainId) {
-            case 1:
-                contractAddress = CONTRACT_ADDRESSES.mainnet
-                break
-            case 137:
-                contractAddress = CONTRACT_ADDRESSES.polygon
-                break
             case 11155111:
                 contractAddress = CONTRACT_ADDRESSES.sepolia
                 break
@@ -31,7 +26,7 @@ export async function submitIssueToContract(
 
         const contract = new ethers.Contract(
             contractAddress,
-            CIVIC_ISSUES_ABI,
+            abi,
             signer
         )
 
@@ -62,12 +57,6 @@ export async function getIssueFromContract(
     try {
         let contractAddress: string
         switch (chainId) {
-            case 1:
-                contractAddress = CONTRACT_ADDRESSES.mainnet
-                break
-            case 137:
-                contractAddress = CONTRACT_ADDRESSES.polygon
-                break
             case 11155111:
                 contractAddress = CONTRACT_ADDRESSES.sepolia
                 break
@@ -77,7 +66,7 @@ export async function getIssueFromContract(
 
         const contract = new ethers.Contract(
             contractAddress,
-            CIVIC_ISSUES_ABI,
+            abi,
             provider
         )
 
@@ -105,12 +94,6 @@ export async function getIssueCount(
     try {
         let contractAddress: string
         switch (chainId) {
-            case 1:
-                contractAddress = CONTRACT_ADDRESSES.mainnet
-                break
-            case 137:
-                contractAddress = CONTRACT_ADDRESSES.polygon
-                break
             case 11155111:
                 contractAddress = CONTRACT_ADDRESSES.sepolia
                 break
@@ -118,16 +101,58 @@ export async function getIssueCount(
                 throw new Error(`Unsupported chain ID: ${chainId}`)
         }
 
+        const code = await provider.getCode(contractAddress)
+        if (code === '0x') {
+            throw new Error(
+                `No contract found at address ${contractAddress} on chain ${chainId}. ` +
+                `Please verify the contract is deployed and the address is correct.`
+            )
+        }
+
+        console.log('Contract code exists at address:', contractAddress)
+
         const contract = new ethers.Contract(
             contractAddress,
-            CIVIC_ISSUES_ABI,
+            abi,
             provider
         )
 
+        console.log('Getting issue count from contract at address:', contractAddress)
+        console.log('Contract object:', contract)
+
         const count = await contract.issueCount()
+
+        console.log('Raw issue count from contract:', count)
+
         return Number(count)
     } catch (error) {
         console.error('Error getting issue count:', error)
+        throw error
+    }
+}
+
+export async function getAllIssuesFromContract(
+    provider: ethers.BrowserProvider,
+    chainId: number
+): Promise<Array<{
+    id: number
+    reporter: string
+    location: string
+    description: string
+    imageHash: string
+    status: string
+    timestamp: number
+}>> {
+    try {
+        const issueCount = await getIssueCount(provider, chainId)
+        const issues = []
+        for (let i = 1; i <= issueCount; i++) {
+            const issue = await getIssueFromContract(provider, i, chainId)
+            issues.push(issue)
+        }
+        return issues
+    } catch (error) {
+        console.error('Error getting all issues from contract:', error)
         throw error
     }
 }
@@ -177,7 +202,7 @@ export async function reportIssueFullWorkflow(
         if (txReceipt && txReceipt.logs) {
             const contract = new ethers.Contract(
                 txReceipt.to!,
-                CIVIC_ISSUES_ABI,
+                abi,
                 provider
             )
 
@@ -205,6 +230,335 @@ export async function reportIssueFullWorkflow(
         }
     } catch (error) {
         console.error('Error in full workflow:', error)
+        throw error
+    }
+}
+
+export async function confirmIssue(
+    provider: ethers.BrowserProvider,
+    signer: ethers.Signer,
+    issueId: number,
+    chainId: number
+): Promise<ethers.ContractTransactionReceipt> {
+    try {
+        let contractAddress: string
+        switch (chainId) {
+            case 11155111:
+                contractAddress = CONTRACT_ADDRESSES.sepolia
+                break
+            default:
+                throw new Error(`Unsupported chain ID: ${chainId}`)
+        }
+
+        if (contractAddress === '0x0000000000000000000000000000000000000000') {
+            throw new Error('Contract not deployed on this network')
+        }
+
+        const contract = new ethers.Contract(
+            contractAddress,
+            abi,
+            signer
+        )
+
+        const tx = await contract.confirmIssue(issueId)
+        const receipt = await tx.wait()
+
+        return receipt
+    } catch (error) {
+        console.error('Error confirming issue:', error)
+        throw error
+    }
+}
+
+export async function getConfirmationCount(
+    provider: ethers.BrowserProvider,
+    issueId: number,
+    chainId: number
+): Promise<number> {
+    try {
+        let contractAddress: string
+        switch (chainId) {
+            case 11155111:
+                contractAddress = CONTRACT_ADDRESSES.sepolia
+                break
+            default:
+                throw new Error(`Unsupported chain ID: ${chainId}`)
+        }
+
+        const contract = new ethers.Contract(
+            contractAddress,
+            abi,
+            provider
+        )
+
+        const count = await contract.getConfirmationCount(issueId)
+        return Number(count)
+    } catch (error) {
+        console.error('Error getting confirmation count:', error)
+        throw error
+    }
+}
+
+export async function hasUserConfirmed(
+    provider: ethers.BrowserProvider,
+    issueId: number,
+    userAddress: string,
+    chainId: number
+): Promise<boolean> {
+    try {
+        let contractAddress: string
+        switch (chainId) {
+            case 11155111:
+                contractAddress = CONTRACT_ADDRESSES.sepolia
+                break
+            default:
+                throw new Error(`Unsupported chain ID: ${chainId}`)
+        }
+
+        const contract = new ethers.Contract(
+            contractAddress,
+            abi,
+            provider
+        )
+
+        const confirmed = await contract.hasUserConfirmed(issueId, userAddress)
+        return confirmed
+    } catch (error) {
+        console.error('Error checking user confirmation:', error)
+        throw error
+    }
+}
+
+export async function updateIssueStatus(
+    provider: ethers.BrowserProvider,
+    signer: ethers.Signer,
+    issueId: number,
+    newStatus: number,
+    chainId: number
+): Promise<ethers.ContractTransactionReceipt> {
+    try {
+        let contractAddress: string
+        switch (chainId) {
+            case 11155111:
+                contractAddress = CONTRACT_ADDRESSES.sepolia
+                break
+            default:
+                throw new Error(`Unsupported chain ID: ${chainId}`)
+        }
+
+        if (contractAddress === '0x0000000000000000000000000000000000000000') {
+            throw new Error('Contract not deployed on this network')
+        }
+
+        const contract = new ethers.Contract(
+            contractAddress,
+            abi,
+            signer
+        )
+
+        const tx = await contract.updateIssueStatus(issueId, newStatus)
+        const receipt = await tx.wait()
+
+        return receipt
+    } catch (error) {
+        console.error('Error updating issue status:', error)
+        throw error
+    }
+}
+
+export async function fundIssue(
+    provider: ethers.BrowserProvider,
+    signer: ethers.Signer,
+    issueId: number,
+    amount: number,
+    chainId: number
+): Promise<ethers.ContractTransactionReceipt> {
+    try {
+        let contractAddress: string
+        switch (chainId) {
+            case 11155111:
+                contractAddress = CONTRACT_ADDRESSES.sepolia
+                break
+            default:
+                throw new Error(`Unsupported chain ID: ${chainId}`)
+        }
+
+        if (contractAddress === '0x0000000000000000000000000000000000000000') {
+            throw new Error('Contract not deployed on this network')
+        }
+
+        const contract = new ethers.Contract(
+            contractAddress,
+            abi,
+            signer
+        )
+
+        const tx = await contract.fundIssue(issueId, amount)
+        const receipt = await tx.wait()
+
+        // Get updated funding data
+        const funding = await contract.getIssueFunding(issueId)
+        const fundingData = {
+            totalFunding: Number(funding[0]),
+            fundsUsed: Number(funding[1]),
+            available: Number(funding[2]),
+        }
+
+        // Get user address
+        const userAddress = await signer.getAddress()
+
+        // Update Pinata with funding information
+        try {
+            await fetch('/api/update-issue-funding', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    issueId,
+                    action: 'fund',
+                    amount,
+                    userAddress,
+                    ...fundingData,
+                }),
+            })
+        } catch (e) {
+            console.warn('Failed to update Pinata, but blockchain transaction succeeded:', e)
+        }
+
+        return receipt
+    } catch (error) {
+        console.error('Error funding issue:', error)
+        throw error
+    }
+}
+
+export async function withdrawFunds(
+    provider: ethers.BrowserProvider,
+    signer: ethers.Signer,
+    issueId: number,
+    amount: number,
+    chainId: number
+): Promise<ethers.ContractTransactionReceipt> {
+    try {
+        let contractAddress: string
+        switch (chainId) {
+            case 11155111:
+                contractAddress = CONTRACT_ADDRESSES.sepolia
+                break
+            default:
+                throw new Error(`Unsupported chain ID: ${chainId}`)
+        }
+
+        if (contractAddress === '0x0000000000000000000000000000000000000000') {
+            throw new Error('Contract not deployed on this network')
+        }
+
+        const contract = new ethers.Contract(
+            contractAddress,
+            abi,
+            signer
+        )
+
+        const tx = await contract.withdrawFunds(issueId, amount)
+        const receipt = await tx.wait()
+
+        // Get updated funding data
+        const funding = await contract.getIssueFunding(issueId)
+        const fundingData = {
+            totalFunding: Number(funding[0]),
+            fundsUsed: Number(funding[1]),
+            available: Number(funding[2]),
+        }
+
+        // Get user address
+        const userAddress = await signer.getAddress()
+
+        // Update Pinata with funding information
+        try {
+            await fetch('/api/update-issue-funding', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    issueId,
+                    action: 'withdraw',
+                    amount,
+                    userAddress,
+                    ...fundingData,
+                }),
+            })
+        } catch (e) {
+            console.warn('Failed to update Pinata, but blockchain transaction succeeded:', e)
+        }
+
+        return receipt
+    } catch (error) {
+        console.error('Error withdrawing funds:', error)
+        throw error
+    }
+}
+
+export async function getIssueFunding(
+    provider: ethers.BrowserProvider,
+    issueId: number,
+    chainId: number
+): Promise<{
+    totalFunding: number
+    fundsUsed: number
+    available: number
+}> {
+    try {
+        let contractAddress: string
+        switch (chainId) {
+            case 11155111:
+                contractAddress = CONTRACT_ADDRESSES.sepolia
+                break
+            default:
+                throw new Error(`Unsupported chain ID: ${chainId}`)
+        }
+
+        const contract = new ethers.Contract(
+            contractAddress,
+            abi,
+            provider
+        )
+
+        const funding = await contract.getIssueFunding(issueId)
+        return {
+            totalFunding: Number(funding[0]),
+            fundsUsed: Number(funding[1]),
+            available: Number(funding[2]),
+        }
+    } catch (error) {
+        console.error('Error getting issue funding:', error)
+        throw error
+    }
+}
+
+export async function getUserFunding(
+    provider: ethers.BrowserProvider,
+    issueId: number,
+    userAddress: string,
+    chainId: number
+): Promise<number> {
+    try {
+        let contractAddress: string
+        switch (chainId) {
+            case 11155111:
+                contractAddress = CONTRACT_ADDRESSES.sepolia
+                break
+            default:
+                throw new Error(`Unsupported chain ID: ${chainId}`)
+        }
+
+        const contract = new ethers.Contract(
+            contractAddress,
+            abi,
+            provider
+        )
+
+        const amount = await contract.getUserFunding(issueId, userAddress)
+        return Number(amount)
+    } catch (error) {
+        console.error('Error getting user funding:', error)
         throw error
     }
 }

@@ -63,7 +63,7 @@ export function WalletConnect() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" className="gap-2 bg-transparent">
+        <Button variant="outline" className="gap-2">
           <div className="h-2 w-2 bg-green-500 rounded-full" />
           {formatAddress(address!)}
         </Button>

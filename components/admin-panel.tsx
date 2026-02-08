@@ -1,12 +1,9 @@
 'use client'
 
-import React from "react"
-
-import { useState, useEffect } from 'react'
-import { useAccount } from 'wagmi'
+import { useState } from 'react'
+import { useAccount, useWalletClient } from 'wagmi'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
   Select,
@@ -16,23 +13,29 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
-import { IssueStatus } from '@/lib/contract'
-import { AlertCircle, Loader2, Shield, CheckCircle, Clock, RefreshCw } from 'lucide-react'
+import { AlertCircle, Shield, CheckCircle, Clock, RefreshCw, Wallet, DollarSign } from 'lucide-react'
 import { toast } from 'sonner'
 import { formatAddress, formatTimestamp } from '@/lib/web3-utils'
+import { updateIssueStatus as updateIssueStatusContract, withdrawFunds as withdrawFundsContract } from '@/lib/contract-utils'
+import { Input } from '@/components/ui/input'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
+import { Issue, IssueStatus } from '@/lib/types'
+import { mapStatusToNumber, statusColors } from '@/lib/status-utils'
+import { LoadingState } from '@/components/shared/loading-state'
+import { LoadingButton } from '@/components/shared/loading-button'
+import { StatCard } from '@/components/shared/stat-card'
+import { useProvider } from '@/hooks/use-provider'
+import { useFetchIssues } from '@/hooks/use-fetch-issues'
 
-interface Issue {
-  id: number
-  cid: string
-  reporter: string
-  location: string
-  description: string
-  imageHash?: string
-  status: IssueStatus
-  timestamp: number
-  updatedBy?: string
-  updatedAt?: string
-}
+// Stats configuration
+const STATS_CONFIG = [
+  { key: 'total', label: 'Total Issues', bgColor: 'bg-blue-50', textColor: 'text-blue-600', filter: () => true },
+  { key: 'underReview', label: 'Under Review', bgColor: 'bg-purple-50', textColor: 'text-purple-600', filter: (i: Issue) => i.status === 'Under Review' },
+  { key: 'inProgress', label: 'In Progress', bgColor: 'bg-yellow-50', textColor: 'text-yellow-600', filter: (i: Issue) => i.status === 'In Progress' },
+  { key: 'resolved', label: 'Resolved', bgColor: 'bg-green-50', textColor: 'text-green-600', filter: (i: Issue) => i.status === 'Resolved' },
+  { key: 'confirmed', label: 'Confirmed', bgColor: 'bg-teal-50', textColor: 'text-teal-600', filter: (i: Issue) => i.status === 'Confirmed' },
+] as const
 
 interface AdminPanelProps {
   adminAddress?: string
@@ -43,61 +46,28 @@ const ADMIN_ADDRESSES = [
   '0x7e9B83Ca7A390Cb5C0B37Ea7A02070B072F2F060'
 ]
 
-const statusColors: Record<IssueStatus, string> = {
-  'Reported': 'bg-blue-100 text-blue-800',
-  'Under Review': 'bg-purple-100 text-purple-800',
-  'In Progress': 'bg-yellow-100 text-yellow-800',
-  'Resolved': 'bg-green-100 text-green-800',
-  'Rejected': 'bg-red-100 text-red-800',
-}
-
 export function AdminPanel({ adminAddress, onStatusUpdate }: AdminPanelProps) {
   const { address } = useAccount()
-  const [issues, setIssues] = useState<Issue[]>([])
-  const [loading, setLoading] = useState(true)
+  const { data: walletClient } = useWalletClient()
+  const { getProviderAndSigner, getChainId } = useProvider()
+  const isAdmin = address && ADMIN_ADDRESSES.includes(address.toString())
+
+  const { issues, loading, refetchIssues } = useFetchIssues({
+    enabled: isAdmin,
+    includeFunding: true,
+    showToastOnError: true,
+  })
+
   const [updating, setUpdating] = useState<number | null>(null)
   const [selectedIssue, setSelectedIssue] = useState<Issue | null>(null)
   const [newStatus, setNewStatus] = useState<IssueStatus>('Under Review')
-
-  const isAdmin = address && ADMIN_ADDRESSES.includes(address.toString())
-
-  useEffect(() => {
-    if (isAdmin) {
-      fetchIssues()
-    }
-  }, [isAdmin])
-
-  const fetchIssues = async () => {
-    setLoading(true)
-    try {
-      const response = await fetch('/api/get-issues')
-      if (!response.ok) throw new Error('Failed to fetch issues')
-
-      const data = await response.json()
-      const transformedIssues: Issue[] = data.issues.map((issue: any, index: number) => ({
-        id: index + 1,
-        cid: issue.cid,
-        reporter: issue.reporter || 'Unknown',
-        location: issue.location,
-        description: issue.description,
-        imageHash: issue.imageHash,
-        status: (issue.status || 'Reported') as IssueStatus,
-        timestamp: issue.timestamp ? new Date(issue.timestamp).getTime() / 1000 : Date.now() / 1000,
-        updatedBy: issue.updatedBy,
-        updatedAt: issue.updatedAt,
-      }))
-
-      setIssues(transformedIssues)
-    } catch (error) {
-      console.error('Failed to fetch issues:', error)
-      toast.error('Failed to load issues')
-    } finally {
-      setLoading(false)
-    }
-  }
+  const [withdrawAmount, setWithdrawAmount] = useState('')
+  const [selectedWithdrawIssue, setSelectedWithdrawIssue] = useState<Issue | null>(null)
+  const [isWithdrawing, setIsWithdrawing] = useState(false)
+  const [showWithdrawDialog, setShowWithdrawDialog] = useState(false)
 
   const handleStatusUpdate = async (issue: Issue) => {
-    if (!address) {
+    if (!address || !walletClient) {
       toast.error('Please connect your wallet')
       return
     }
@@ -105,37 +75,101 @@ export function AdminPanel({ adminAddress, onStatusUpdate }: AdminPanelProps) {
     setUpdating(issue.id)
 
     try {
-      toast.info('Updating issue status on IPFS...')
+      toast.info('Updating issue status on blockchain...')
+      const { provider, signer } = await getProviderAndSigner()
 
-      const response = await fetch('/api/update-issue-status', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          issueId: issue.id,
-          cid: issue.cid,
-          newStatus,
-          adminAddress: address,
-        }),
-      })
+      const statusNumber = mapStatusToNumber(newStatus)
+      const txReceipt = await updateIssueStatusContract(
+        provider,
+        signer,
+        issue.id,
+        statusNumber,
+        getChainId()
+      )
 
-      if (!response.ok) throw new Error('Failed to update status')
+      if (txReceipt) {
+        toast.success(`Issue #${issue.id} status updated on blockchain`, {
+          description: `Transaction: ${txReceipt.hash.slice(0, 10)}...`,
+        })
+      }
 
-      const data = await response.json()
+      try {
+        toast.info('Updating metadata on IPFS...')
+        await fetch('/api/update-issue-status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            issueId: issue.id,
+            imageHash: issue.imageHash,
+            newStatus,
+            adminAddress: address,
+          }),
+        })
+        toast.success('Metadata updated on IPFS')
+      } catch (ipfsError) {
+        console.error('IPFS update error:', ipfsError)
+        toast.warning('IPFS metadata update failed, but blockchain update succeeded')
+      }
 
-      toast.success(`Issue #${issue.id} status updated to ${newStatus}`)
-
-      // Refresh issues list
-      await fetchIssues()
+      await refetchIssues()
       setSelectedIssue(null)
 
       if (onStatusUpdate) {
         await onStatusUpdate(issue.id, newStatus)
       }
     } catch (error) {
+      if (error instanceof Error && error.message.includes('user rejected')) {
+        toast.error('Transaction rejected by user')
+        return
+      }
       console.error('Error updating status:', error)
       toast.error(error instanceof Error ? error.message : 'Failed to update status')
     } finally {
       setUpdating(null)
+    }
+  }
+
+  const handleWithdrawFunds = async () => {
+    if (!address || !walletClient || !selectedWithdrawIssue) {
+      toast.error('Please connect your wallet')
+      return
+    }
+
+    const amount = parseInt(withdrawAmount)
+    if (!amount || amount <= 0) {
+      toast.error('Please enter a valid amount')
+      return
+    }
+
+    if (amount > (selectedWithdrawIssue.availableFunds || 0)) {
+      toast.error('Insufficient funds available')
+      return
+    }
+
+    setIsWithdrawing(true)
+    try {
+      const { provider, signer } = await getProviderAndSigner()
+
+      await withdrawFundsContract(
+        provider,
+        signer,
+        selectedWithdrawIssue.id,
+        amount,
+        getChainId()
+      )
+
+      toast.success(`Successfully withdrew ${amount} tokens!`)
+      setWithdrawAmount('')
+      setShowWithdrawDialog(false)
+      setSelectedWithdrawIssue(null)
+
+      // Refresh issues list
+      await refetchIssues()
+    } catch (error: any) {
+      console.error('Error withdrawing funds:', error)
+      toast.error(error.message || 'Failed to withdraw funds')
+    } finally {
+      setIsWithdrawing(false)
     }
   }
 
@@ -165,11 +199,11 @@ export function AdminPanel({ adminAddress, onStatusUpdate }: AdminPanelProps) {
                 Admin Panel
               </CardTitle>
               <CardDescription>
-                Manage civic issues and update statuses on IPFS
+                Manage civic issues and update statuses on the blockchain
               </CardDescription>
             </div>
             <Button
-              onClick={fetchIssues}
+              onClick={refetchIssues}
               variant="outline"
               size="sm"
               disabled={loading}
@@ -181,39 +215,16 @@ export function AdminPanel({ adminAddress, onStatusUpdate }: AdminPanelProps) {
         </CardHeader>
         <CardContent>
           {/* Admin Stats */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
-            <Card className="bg-blue-50">
-              <CardContent className="pt-4">
-                <div className="text-2xl font-bold text-blue-600">
-                  {issues.length}
-                </div>
-                <p className="text-xs text-blue-600/70">Total Issues</p>
-              </CardContent>
-            </Card>
-            <Card className="bg-purple-50">
-              <CardContent className="pt-4">
-                <div className="text-2xl font-bold text-purple-600">
-                  {issues.filter(i => i.status === 'Under Review').length}
-                </div>
-                <p className="text-xs text-purple-600/70">Under Review</p>
-              </CardContent>
-            </Card>
-            <Card className="bg-yellow-50">
-              <CardContent className="pt-4">
-                <div className="text-2xl font-bold text-yellow-600">
-                  {issues.filter(i => i.status === 'In Progress').length}
-                </div>
-                <p className="text-xs text-yellow-600/70">In Progress</p>
-              </CardContent>
-            </Card>
-            <Card className="bg-green-50">
-              <CardContent className="pt-4">
-                <div className="text-2xl font-bold text-green-600">
-                  {issues.filter(i => i.status === 'Resolved').length}
-                </div>
-                <p className="text-xs text-green-600/70">Resolved</p>
-              </CardContent>
-            </Card>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-6">
+            {STATS_CONFIG.map(({ key, label, bgColor, textColor, filter }) => (
+              <StatCard
+                key={key}
+                value={issues.filter(filter).length}
+                label={label}
+                bgColor={bgColor}
+                textColor={textColor}
+              />
+            ))}
           </div>
 
           {/* Admin Info */}
@@ -221,17 +232,15 @@ export function AdminPanel({ adminAddress, onStatusUpdate }: AdminPanelProps) {
             <h4 className="text-sm font-semibold mb-2">Admin Information</h4>
             <div className="text-xs text-muted-foreground space-y-1">
               <div>Current Admin: {formatAddress(address || '')}</div>
-              <div>Status updates are recorded on IPFS</div>
-              <div>All changes create new metadata versions</div>
+              <div>Issues are stored on the blockchain</div>
+              <div>Status updates are immutable and transparent</div>
+              <div>Resolved issues get auto-confirmed after 3 community confirmations</div>
             </div>
           </div>
 
           {/* Issues Table */}
           {loading ? (
-            <div className="flex flex-col items-center justify-center py-12 gap-3">
-              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">Loading issues...</p>
-            </div>
+            <LoadingState message="Loading issues..." />
           ) : issues.length === 0 ? (
             <Alert>
               <AlertCircle className="h-4 w-4" />
@@ -270,17 +279,21 @@ export function AdminPanel({ adminAddress, onStatusUpdate }: AdminPanelProps) {
                         <div>
                           <span className="font-medium">Reported:</span> {formatTimestamp(issue.timestamp)}
                         </div>
-                        {issue.updatedBy && (
-                          <>
-                            <div>
-                              <span className="font-medium">Updated by:</span> {formatAddress(issue.updatedBy)}
-                            </div>
-                            <div>
-                              <span className="font-medium">Updated:</span> {issue.updatedAt ? new Date(issue.updatedAt).toLocaleDateString() : 'N/A'}
-                            </div>
-                          </>
-                        )}
                       </div>
+
+                      {/* Funding Information */}
+                      {issue.totalFunding !== undefined && (
+                        <div className="flex gap-2 pt-2">
+                          <Badge variant="outline" className="flex items-center gap-1">
+                            <DollarSign className="h-3 w-3" />
+                            Total: {issue.totalFunding}
+                          </Badge>
+                          <Badge variant="outline" className="flex items-center gap-1">
+                            <Wallet className="h-3 w-3" />
+                            Available: {issue.availableFunds || 0}
+                          </Badge>
+                        </div>
+                      )}
 
                       {/* Status Update Controls */}
                       {selectedIssue?.id === issue.id ? (
@@ -301,23 +314,15 @@ export function AdminPanel({ adminAddress, onStatusUpdate }: AdminPanelProps) {
                               <SelectItem value="Rejected">Rejected</SelectItem>
                             </SelectContent>
                           </Select>
-                          <Button
+                          <LoadingButton
                             onClick={() => handleStatusUpdate(issue)}
-                            disabled={updating === issue.id}
                             size="sm"
+                            isLoading={updating === issue.id}
+                            loadingText="Updating..."
+                            icon={CheckCircle}
                           >
-                            {updating === issue.id ? (
-                              <>
-                                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                                Updating...
-                              </>
-                            ) : (
-                              <>
-                                <CheckCircle className="h-4 w-4 mr-2" />
-                                Update
-                              </>
-                            )}
-                          </Button>
+                            Update
+                          </LoadingButton>
                           <Button
                             onClick={() => setSelectedIssue(null)}
                             variant="outline"
@@ -328,18 +333,39 @@ export function AdminPanel({ adminAddress, onStatusUpdate }: AdminPanelProps) {
                           </Button>
                         </div>
                       ) : (
-                        <Button
-                          onClick={() => {
-                            setSelectedIssue(issue)
-                            setNewStatus(issue.status)
-                          }}
-                          variant="outline"
-                          size="sm"
-                          className="w-full mt-2"
-                        >
-                          <Clock className="h-4 w-4 mr-2" />
-                          Change Status
-                        </Button>
+                        <div className="flex gap-2 mt-2">
+                          {
+                            (issue.status != 'Confirmed') && (
+                              <Button
+                                onClick={() => {
+                                  setSelectedIssue(issue)
+                                  setNewStatus(issue.status)
+                                }}
+                                variant="outline"
+                                size="sm"
+                                className="flex-1"
+                              >
+                                <Clock className="h-4 w-4 mr-2" />
+                                Change Status
+                              </Button>
+                            )
+                          }
+                          {issue.availableFunds && issue.availableFunds > 0 &&
+                            (issue.status !== 'Resolved') ? (
+                            <Button
+                              onClick={() => {
+                                setSelectedWithdrawIssue(issue)
+                                setWithdrawAmount('')
+                                setShowWithdrawDialog(true)
+                              }}
+                              variant="outline"
+                              size="sm"
+                            >
+                              <Wallet className="h-4 w-4 mr-2" />
+                              Withdraw
+                            </Button>
+                          ) : null}
+                        </div>
                       )}
                     </div>
                   </CardContent>
@@ -349,6 +375,63 @@ export function AdminPanel({ adminAddress, onStatusUpdate }: AdminPanelProps) {
           )}
         </CardContent>
       </Card>
+
+      {/* Withdraw Funds Dialog */}
+      <Dialog open={showWithdrawDialog} onOpenChange={setShowWithdrawDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Withdraw Funds</DialogTitle>
+            <DialogDescription>
+              Withdraw funds from issue #{selectedWithdrawIssue?.id}
+            </DialogDescription>
+          </DialogHeader>
+          {selectedWithdrawIssue && (
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2 text-sm">
+                  <div>
+                    <span className="font-medium">Total Funded:</span> {selectedWithdrawIssue.totalFunding || 0}
+                  </div>
+                  <div>
+                    <span className="font-medium">Available:</span> {selectedWithdrawIssue.availableFunds || 0}
+                  </div>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="withdraw-amount">Withdrawal Amount</Label>
+                <Input
+                  id="withdraw-amount"
+                  type="number"
+                  placeholder="Enter amount to withdraw"
+                  value={withdrawAmount}
+                  onChange={(e) => setWithdrawAmount(e.target.value)}
+                  disabled={isWithdrawing}
+                  min="0"
+                  max={selectedWithdrawIssue.availableFunds || 0}
+                />
+              </div>
+              <DialogFooter>
+                <Button
+                  variant="outline"
+                  onClick={() => setShowWithdrawDialog(false)}
+                  disabled={isWithdrawing}
+                >
+                  Cancel
+                </Button>
+                <LoadingButton
+                  onClick={handleWithdrawFunds}
+                  disabled={!withdrawAmount || parseFloat(withdrawAmount) <= 0}
+                  isLoading={isWithdrawing}
+                  loadingText="Withdrawing..."
+                  icon={Wallet}
+                >
+                  Withdraw Funds
+                </LoadingButton>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

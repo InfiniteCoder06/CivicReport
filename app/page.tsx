@@ -8,10 +8,12 @@ import { IssuesDashboard } from '@/components/issues-dashboard'
 import { AdminPanel } from '@/components/admin-panel'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { MapPin, BarChart3, Shield } from 'lucide-react'
+import { useAccount } from 'wagmi'
 
 export default function Page() {
   const [activeTab, setActiveTab] = useState('dashboard')
   const [refreshTrigger, setRefreshTrigger] = useState(0)
+  const { isConnected } = useAccount()
 
   const handleIssueSuccess = () => {
     setRefreshTrigger(prev => prev + 1)
@@ -21,7 +23,7 @@ export default function Page() {
   return (
     <main className="min-h-screen bg-gradient-to-br from-background via-background to-primary/5">
       {/* Header */}
-      <header className="border-b border-border bg-background/80 backdrop-blur-sm sticky top-0 z-50">
+      <header className="border-b bg-background/80 backdrop-blur-sm sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
@@ -34,7 +36,9 @@ export default function Page() {
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <NetworkSwitcher />
+              {
+                isConnected && <NetworkSwitcher />
+              }
               <WalletConnect />
             </div>
           </div>
@@ -100,19 +104,19 @@ export default function Page() {
                       <span className="flex items-center justify-center w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs font-bold flex-shrink-0">
                         2
                       </span>
-                      <span>Upload issue details and image</span>
+                      <span>Upload issue details and image to IPFS</span>
                     </li>
                     <li className="flex gap-3">
                       <span className="flex items-center justify-center w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs font-bold flex-shrink-0">
                         3
                       </span>
-                      <span>Your report is recorded on blockchain</span>
+                      <span>Submit transaction to smart contract</span>
                     </li>
                     <li className="flex gap-3">
                       <span className="flex items-center justify-center w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs font-bold flex-shrink-0">
                         4
                       </span>
-                      <span>Track status updates in dashboard</span>
+                      <span>Track status and community confirmations</span>
                     </li>
                   </ol>
                 </div>
@@ -183,7 +187,7 @@ export default function Page() {
       </div>
 
       {/* Footer */}
-      <footer className="border-t border-border bg-background/50 mt-16">
+      <footer className="border-t bg-background/50 mt-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           <div className="grid gap-8 md:grid-cols-3">
             <div>
@@ -211,7 +215,7 @@ export default function Page() {
               </ul>
             </div>
           </div>
-          <div className="border-t border-border mt-8 pt-8 text-center text-sm text-muted-foreground">
+          <div className="border-t mt-8 pt-8 text-center text-sm text-muted-foreground">
             <p>© 2024 CivicReport. All rights reserved. Powered by blockchain.</p>
           </div>
         </div>

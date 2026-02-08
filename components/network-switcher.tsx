@@ -5,16 +5,14 @@ import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
   DropdownMenuCheckboxItem,
 } from '@/components/ui/dropdown-menu'
 import { Network } from 'lucide-react'
-import { mainnet, polygon, sepolia } from 'wagmi/chains'
+import { mainnet, sepolia } from 'wagmi/chains'
 
 const chains = [
   { id: mainnet.id, name: 'Ethereum', symbol: 'ETH' },
-  { id: polygon.id, name: 'Polygon', symbol: 'MATIC' },
   { id: sepolia.id, name: 'Sepolia Testnet', symbol: 'SEP' },
 ]
 

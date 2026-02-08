@@ -18,10 +18,6 @@ export function formatIPFSHash(hash: string): string {
   return `${hash.substring(0, 8)}...${hash.substring(hash.length - 4)}`
 }
 
-export function getIPFSGatewayUrl(hash: string): string {
-  return `https://orange-accurate-fowl-340.mypinata.cloud/ipfs/${hash}`
-}
-
 export function formatTimestamp(timestamp: number | BigInt): string {
   const date = new Date(Number(timestamp) * 1000)
   return date.toLocaleDateString('en-US', {

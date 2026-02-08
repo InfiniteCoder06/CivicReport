@@ -3,9 +3,9 @@ import { PinataSDK } from "pinata-web3";
 
 export async function POST(request: NextRequest) {
     try {
-        const { issueId, cid, newStatus, adminAddress } = await request.json();
+        const { issueId, imageHash, newStatus, adminAddress } = await request.json();
 
-        if (!issueId || !cid || !newStatus || !adminAddress) {
+        if (!issueId || !newStatus || !adminAddress) {
             return NextResponse.json(
                 { error: 'Missing required fields' },
                 { status: 400 }
@@ -17,31 +17,24 @@ export async function POST(request: NextRequest) {
             pinataGateway: "orange-accurate-fowl-340.mypinata.cloud",
         });
 
-        const response = await fetch(`https://orange-accurate-fowl-340.mypinata.cloud/ipfs/${cid}`);
-        const currentMetadata = await response.json();
-
-        const updatedMetadata = {
-            ...currentMetadata,
+        // Create new metadata with status update
+        // Note: IPFS is immutable, so we create a new entry for each status change
+        const statusMetadata = {
+            issueId,
+            imageHash,
             status: newStatus,
             updatedBy: adminAddress,
             updatedAt: new Date().toISOString(),
-            statusHistory: [
-                ...(currentMetadata.statusHistory || []),
-                {
-                    status: newStatus,
-                    updatedBy: adminAddress,
-                    timestamp: new Date().toISOString(),
-                }
-            ]
+            type: 'status_update',
         };
 
-        const upload = await pinata.upload.json(updatedMetadata);
-        const newCid = upload.IpfsHash;
+        const upload = await pinata.upload.json(statusMetadata);
+        const metadataCid = upload.IpfsHash;
 
         return NextResponse.json({
             success: true,
-            newCid,
-            updatedMetadata,
+            metadataCid,
+            statusMetadata,
         });
     } catch (error) {
         console.error('Error updating issue status:', error);
