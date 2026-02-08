@@ -1,3 +1,3 @@
 export const CONTRACT_ADDRESSES = {
-  sepolia: '0x0895D4ec110aB538C4E08e48896ee94bCa3BAbF6',
+  sepolia: '0xff1ba7417Ac21a517E7b5c53B58b0840977302cD',
 } as const

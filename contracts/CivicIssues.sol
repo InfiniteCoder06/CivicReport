@@ -2,13 +2,17 @@
 pragma solidity >=0.8.2 <0.9.0;
 
 contract CivicIssues {
+    /*//////////////////////////////////////////////////////////////
+                                TYPES
+    //////////////////////////////////////////////////////////////*/
+
     enum IssueStatus {
-        Reported, // 0
-        UnderReview, // 1
-        InProgress, // 2
-        Resolved, // 3
-        Rejected, // 4
-        Confirmed // 5
+        Reported,
+        UnderReview,
+        InProgress,
+        Resolved,
+        Rejected,
+        Confirmed
     }
 
     struct Issue {
@@ -17,13 +21,13 @@ contract CivicIssues {
         string location;
         string description;
         string imageHash;
-        IssueStatus status;
         uint256 timestamp;
         uint256 resolvedTimestamp;
-        uint256 confirmationCount;
-        mapping(address => bool) confirmations;
         uint256 totalFunding;
         uint256 fundsUsed;
+        uint256 confirmationCount;
+        IssueStatus status;
+        mapping(address => bool) confirmations;
         mapping(address => uint256) funders;
     }
 
@@ -35,15 +39,23 @@ contract CivicIssues {
         string imageHash;
         IssueStatus status;
         uint256 timestamp;
-        uint256 funds;
         uint256 resolvedTimestamp;
+        uint256 totalFunding;
+        uint256 fundsUsed;
         uint256 confirmationCount;
     }
 
+    /*//////////////////////////////////////////////////////////////
+                                STORAGE
+    //////////////////////////////////////////////////////////////*/
+
     address public admin;
-    mapping(address => bool) public admins;
-    mapping(uint256 => Issue) public issues;
-    uint256 public issueCount = 0;
+    mapping(uint256 => Issue) private issues;
+    uint256 public issueCount;
+
+    /*//////////////////////////////////////////////////////////////
+                                EVENTS
+    //////////////////////////////////////////////////////////////*/
 
     event IssueReported(
         uint256 indexed issueId,
@@ -84,10 +96,18 @@ contract CivicIssues {
         uint256 timestamp
     );
 
+    /*//////////////////////////////////////////////////////////////
+                                MODIFIERS
+    //////////////////////////////////////////////////////////////*/
+
     modifier issueExists(uint256 _issueId) {
         require(_issueId > 0 && _issueId <= issueCount, "Issue does not exist");
         _;
     }
+
+    /*//////////////////////////////////////////////////////////////
+                                CORE
+    //////////////////////////////////////////////////////////////*/
 
     function reportIssue(
         string memory _location,
@@ -124,6 +144,10 @@ contract CivicIssues {
 
         return issueCount;
     }
+
+    /*//////////////////////////////////////////////////////////////
+                        CONFIRMATION
+    //////////////////////////////////////////////////////////////*/
 
     function confirmIssue(uint256 _issueId) external issueExists(_issueId) {
         Issue storage issue = issues[_issueId];
@@ -167,6 +191,10 @@ contract CivicIssues {
         return issues[_issueId].confirmations[_user];
     }
 
+    /*//////////////////////////////////////////////////////////////
+                            STATUS
+    //////////////////////////////////////////////////////////////*/
+
     function updateIssueStatus(
         uint256 _issueId,
         uint8 _newStatus
@@ -193,6 +221,10 @@ contract CivicIssues {
             block.timestamp
         );
     }
+
+    /*//////////////////////////////////////////////////////////////
+                            FUNDING
+    //////////////////////////////////////////////////////////////*/
 
     function fundIssue(
         uint256 _issueId,
@@ -243,6 +275,10 @@ contract CivicIssues {
             block.timestamp
         );
     }
+
+    /*//////////////////////////////////////////////////////////////
+                            GETTERS
+    //////////////////////////////////////////////////////////////*/
 
     function getIssueFunding(
         uint256 _issueId
